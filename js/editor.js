@@ -38,6 +38,8 @@
   };
   let el = {};
 
+  // Parmakla kullanımda (pointer: coarse) tutamaçlar ve sistem öğelerinin dokunma alanı büyütülür (≥44px hedef).
+  const COARSE = () => { try { return !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); } catch (e) { return false; } };
   const cv = () => R.canvasOf(E.design.orientation);
   const getL = id => E.design.layers.find(l => l.id === id);
   const selSys = () => (E.sel && E.sel.indexOf('sys:') === 0 ? E.sel.slice(4) : null);
@@ -106,7 +108,7 @@
     const t = X.tone(E.design);
     let html = '';
     if (E.errors.length) html += '<ul class="errs">' + E.errors.map(m => `<li>${esc(m)}</li>`).join('') + '</ul>';
-    else if (X.contrast(t.name, t.avg) < 3) html = '<p class="warn">Ad rengi zemine göre okunaksız olabilir. Daha belirgin bir renk seç.</p>';
+    else if (!(E.system && E.system.skin) && X.contrast(t.name, t.avg) < 3) html = '<p class="warn">Ad rengi zemine göre okunaksız olabilir. Daha belirgin bir renk seç.</p>';
     el.msg.innerHTML = html;
   }
   function syncDirtyUi() {
@@ -140,13 +142,32 @@
     const c = cv(), pad = E.preview ? 0 : PAD, vw = c.width + 2 * pad, vh = c.height + 2 * pad;
     el.svg.setAttribute('viewBox', `${-pad} ${-pad} ${vw} ${vh}`);
     fit(vw, vh);
-    let m = X.renderCard(E.design, E.system, { prefix: 'ed', interactive: true, ghost: !E.preview, placeholder: true });
+    const skinId = E.system && E.system.skin ? E.system.skin : null, hit = COARSE() ? 12 : 0;
+    let m;
+    if (skinId && root.FNXSkins && root.FNXSkins.has(skinId)) {
+      if (!el.skin) {
+        el.skin = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        el.skin.setAttribute('class', 'card-svg skin-layer'); el.skin.setAttribute('aria-hidden', 'true');
+        el.canvas.insertBefore(el.skin, el.svg);
+      }
+      const key = [skinId, E.design.orientation, pad, E.system.skinSerial || ''].join('|'), vb = `${-pad} ${-pad} ${vw} ${vh}`;
+      if (E.skinKey !== key) {
+        el.skin.setAttribute('viewBox', vb);
+        el.skin.innerHTML = X.renderCard(E.design, E.system, { prefix: 'sk', skinOnly: true, placeholder: true });
+        X.applyBlend(el.skin); E.skinKey = key;
+      }
+      el.skin.style.display = ''; el.skin.style.width = el.svg.style.width; el.skin.style.height = el.svg.style.height;
+      m = X.renderCard(E.design, E.system, { prefix: 'ed', interactive: true, ghost: !E.preview, placeholder: true, skinArtless: true, hitPad: hit });
+    } else {
+      if (el.skin) { el.skin.style.display = 'none'; E.skinKey = null; }
+      m = X.renderCard(E.design, E.system, { prefix: 'ed', interactive: true, ghost: !E.preview, placeholder: true, hitPad: hit });
+    }
     if (!E.preview) m += overlay();
     el.svg.innerHTML = m; X.applyBlend(el.svg);
     el.canvas.classList.toggle('preview', E.preview);
   }
   function overlay() {
-    const c = cv(), sc = E.scale || 1, hr = clamp(10 / sc, 6, 26), off = clamp(34 / sc, 20, 80), bad = false;
+    const c = cv(), sc = E.scale || 1, hr = clamp((COARSE() ? 22 : 10) / sc, 6, COARSE() ? 64 : 26), off = clamp(34 / sc, 20, 80), bad = false;
     let o = '<g class="ov">' + `<rect class="cardedge" x="0" y="0" width="${c.width}" height="${c.height}" rx="${R.CORNER}"/>`;
     if (E.zones || (E.drag && !E.drag.sys)) {
       R.zonesOf(E.design).forEach(z => { o += `<rect class="zone" x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="8"/><text class="zlabel" x="${z.x + 4}" y="${z.y - 4}">${esc(z.label)}</text>`; });
@@ -403,7 +424,7 @@
     }
     snap();
     const d = clone(cur), fbg = fresh.layers[0], fdeco = fresh.layers.slice(1);
-    d.template = id; d.chipStyle = fresh.chipStyle;
+    d.template = id; if (!d.chipPicked) d.chipStyle = fresh.chipStyle;   // kullanıcının seçtiği çip şablon değişince korunur
     const userL = deco.filter(l => !T.isTemplateLayer(l));
     d.layers = mode === 'keepAll' ? [fbg].concat(deco) : mode === 'keepUser' ? [fbg].concat(fdeco, userL) : [fbg].concat(fdeco);
     if (d.layers.length - 1 > R.MAX_LAYERS) d.layers = d.layers.slice(0, R.MAX_LAYERS + 1);
@@ -774,7 +795,7 @@
     const l = selL(), d = b.dataset;
     if (d.ncolor) { snap(); E.design.nameStyle.color = d.ncolor === 'auto' ? 'auto' : d.ncolor.toUpperCase(); fullChanged(); return; }
     if (d.scolor) { snap(); E.design.sysStyle.color = d.scolor === 'auto' ? 'auto' : d.scolor.toUpperCase(); fullChanged(); return; }
-    if (d.chip) { snap(); E.design.chipStyle = d.chip; fullChanged(); return; }
+    if (d.chip) { snap(); E.design.chipStyle = d.chip; E.design.chipPicked = true; fullChanged(); return; }
     if (d.qrstyle) { setQrStyle(d.qrstyle); return; }
     if (d.qrtoggle) { setQrEnabled(E.design.qrEnabled === false); return; }
     if (d.qrplace) { setQrPlace(d.qrplace); return; }
@@ -988,7 +1009,7 @@
       else if (d.lc) { E.lightColor = d.lc; renderLib(); }
       else if (d.finish) { snap(); X.bgLayer(E.design).properties.finish = d.finish; fullChanged(); }
       else if (d.texture) { snap(); X.bgLayer(E.design).properties.texture = d.texture; fullChanged(); }
-      else if (d.chip) { snap(); E.design.chipStyle = d.chip; fullChanged(); }
+      else if (d.chip) { snap(); E.design.chipStyle = d.chip; E.design.chipPicked = true; fullChanged(); }
       else if (d.qrstyle) setQrStyle(d.qrstyle);
       else if (d.qrtoggle) setQrEnabled(E.design.qrEnabled === false);
       else if (d.qrplace) setQrPlace(d.qrplace);
@@ -1055,5 +1076,9 @@
     requestAnimationFrame(renderStage);
   }
 
+  if (typeof document !== 'undefined') document.addEventListener('fnx:localonly', e => {
+    const k = (e.detail && e.detail.keys) || [];
+    toast('Tercihin bu cihazda saklandı' + (k.length ? ' (' + k.map(x => x === 'qr' ? 'QR' : 'çip').join(', ') + ')' : '') + '. Sunucu bu ayarı henüz desteklemiyor.');
+  });
   root.FNXEditor = { open: open, close: () => { E.active = false; clearTimeout(E.draftTimer); }, isActive: () => E.active, _state: E };
 })(window);

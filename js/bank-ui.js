@@ -26,6 +26,7 @@
       if (route === 'cards') {
         const d = await req('GET','/api/cards'); cache.cards=d;
         const rows = d.cards || [];
+        rows.forEach(c => { if (c && c.design && root.FNXCardPrefs) c.design = root.FNXCardPrefs.apply(c.design, c.id); });   // cihazdaki QR/çip tercihi
         const cards = rows.map(c => {
           const svg = root.FNXRender && root.FNXRender.cardSvg ? root.FNXRender.cardSvg(c.design, { last4: c.card_token ? c.card_token.slice(-4) : '••••', cardToken: c.card_token || '', skin: c.skin && c.skin.skin || null, skinSerial: c.skin && c.skin.serial || '' }, { prefix: 'bank' + String(c.id).replace(/[^a-z0-9]/gi,''), animate: false }) : '';
           const qrOn = !(c.design && c.design.qrEnabled === false);

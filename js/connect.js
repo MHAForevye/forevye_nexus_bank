@@ -72,19 +72,23 @@
       })();
     return start.then(function (d) {
       if (!d) return { state: 'gate' };
+      if (d.card && d.card.design && root.FNXCardPrefs) d.card.design = root.FNXCardPrefs.apply(d.card.design, d.card.id);
       S.payload = d; keepAlive(); return { state: 'ready', payload: d };
     }).catch(function (e) { return { state: 'error', message: e.message, offline: !!e.offline }; });
   }
   function persist(design, skinProductId) {
     return call('PUT', '/api/editor/card', S.token, { design: design, skin_product_id: skinProductId || null }).then(function (r) {
+      var P = root.FNXCardPrefs, lost = P ? P.remember(r.card.id, design, r.card.design) : [];
+      if (P) r.card.design = P.apply(r.card.design, r.card.id);
       S.payload.card = r.card; S.payload.mode = 'edit'; S.payload.equipped_skin = r.skin || null; S.returnPath = r.return_path || '';
+      if (lost.length && root.document) { try { root.document.dispatchEvent(new CustomEvent('fnx:localonly', { detail: { keys: lost } })); } catch (e) {} }
       return r.card.design;
     });
   }
   // Kartlarım'dan QR aç/kapat: editörün kendi kayıt yolu kullanılır (bilet -> oturum -> PUT).
   // Geçici oturum yereldedir; açık editör oturumunun jetonuna dokunmaz. Takılı yüzey korunur.
   function setCardQr(cardId, on) {
-    var token = '';
+    var token = '', next = null;
     return bankRequest('POST', '/api/editor/ticket', { card_id: cardId }).then(function (r) {
       var m = /(?:^|[#&])t=([A-Za-z0-9_-]{20,80})/.exec(String(r && r.url || ''));
       if (!m) throw new Error('Kart için düzenleme bileti alınamadı.');
@@ -92,11 +96,14 @@
     }).then(function (d) {
       token = d.token;
       if (!d.card || String(d.card.id) !== String(cardId)) throw new Error('Sunucu farklı bir kart döndürdü; değişiklik yapılmadı.');
-      var next = root.FNXRules.withQr(d.card.design, on);
+      var P = root.FNXCardPrefs, base = P ? P.apply(d.card.design, d.card.id) : d.card.design;
+      next = root.FNXRules.withQr(base, on);
       if (!next) throw new Error('QR için kartta boş alan yok. Kart editöründe yer aç.');
       return call('PUT', '/api/editor/card', token, { design: next, skin_product_id: d.equipped_skin && d.equipped_skin.product_id || null });
     }).then(function (r) {
-      if ((r.card.design.qrEnabled !== false) !== !!on) throw new Error('Sunucu QR ayarını saklamadı. Nexus sunucusundaki kart kuralları dosyası güncellenmeli.');
+      // Sunucu QR alanını saklamıyorsa (eski kart kuralları) tercih bu cihazda saklanır; bank ve editör aynı tercihi gösterir.
+      var P = root.FNXCardPrefs; if (P) { P.remember(r.card.id, next, r.card.design); r.card.design = P.apply(r.card.design, r.card.id); }
+      if ((r.card.design.qrEnabled !== false) !== !!on) throw new Error('QR ayarı kaydedilemedi.');
       return r.card;
     });
   }

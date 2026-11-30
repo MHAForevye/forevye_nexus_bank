@@ -269,6 +269,7 @@
       nameStyle: { color: 'auto' },
       sysStyle: { color: 'auto' },
       chipStyle: 'gold',
+      chipPicked: d.chipPicked === true,   // kullanıcı çipi kendisi seçtiyse skin'in önerdiği çip uygulanmaz
       qrStyle: 'tint',
       qrEnabled: d.qrEnabled !== false,
       qrPlace: isQrPlace(d.qrPlace) ? d.qrPlace : null,   // seçilen hazır konum; elle taşınınca null
